@@ -9,8 +9,10 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -18,8 +20,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inspectAudio } from "./audio.mjs";
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const HARNESSES = ["claude", "codex", "antigravity"];
@@ -41,6 +44,7 @@ const conversationDir = (key) => join(conversationsDir(), key);
 const stateFile = (key) => join(conversationDir(key), "state.json");
 const indexFile = () => join(voiceHome(), "index.jsonl");
 const logFile = () => join(voiceHome(), "voz.log");
+const failureFile = (audio) => `${audio}.failure.json`;
 
 function safeId(value) {
   return String(value).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120);
@@ -80,6 +84,11 @@ function writeJson(file, value) {
 
 const loadState = (key) => readJson(stateFile(key), null);
 const saveState = (key, state) => writeJson(stateFile(key), { ...state, updatedAt: Date.now() });
+
+function reportFailure(file, code, detail) {
+  log(`audio ${basename(file)}: ${code}: ${detail}`);
+  writeJson(failureFile(file), { ok: false, code, detail });
+}
 
 // Hooks from two agents can touch one conversation at the same moment (a handoff
 // right after the previous turn ends). Each read-modify-write runs under a lock
@@ -366,7 +375,7 @@ export function onStopHook(harness, payload, env = process.env) {
 
   const reply = payload.last_assistant_message;
   if (typeof reply === "string" && !reply.includes(pending)) {
-    log(`skip ${key}: the reply did not include its audio line`);
+    reportFailure(pending, "missing_audio_link", "The reply omitted the audio line announced for this turn.");
     return null;
   }
   const job = {
@@ -496,34 +505,38 @@ function render(jobFile) {
   const job = readJson(jobFile, null);
   if (!job) return;
   const started = Date.now();
+  const textFile = `${job.out}.txt`;
+  const tmpAudio = `${job.out}.part.m4a`;
   try {
     let reply = job.reply;
     for (let attempt = 0; !reply && job.transcript && attempt < 10; attempt += 1) {
       reply = replyFromTranscript(job.transcript, job.out);
       if (!reply) sleep(1000);
     }
-    if (!reply) return log(`render ${job.key}: no reply text found`);
-    if (!reply.includes(job.out)) return log(`skip ${job.key}: the reply did not include its audio line`);
+    if (!reply) return reportFailure(job.out, "missing_reply", "The Stop hook did not provide a readable reply.");
+    if (!reply.includes(job.out)) return reportFailure(job.out, "missing_audio_link", "The reply omitted the audio line announced for this turn.");
 
     const cleaned = reply.replace(AUDIO_LINE, "").trim();
     let script = summarize(job.harness, cleaned);
     const summarizer = script ? "haiku" : "plain";
     script ||= plainText(cleaned);
+    if (!script) return reportFailure(job.out, "empty_script", "The reply had no text that can be read aloud.");
 
-    const textFile = `${job.out}.txt`;
-    const tmpAudio = `${job.out}.part.m4a`;
     writeFileSync(textFile, script);
+    rmSync(tmpAudio, { force: true });
     const say = spawnSync(
       process.env.VOZ_SAY || "say",
       ["-v", process.env.VOZ_VOICE || "Paulina", "-r", process.env.VOZ_RATE || "185", "-f", textFile, "-o", tmpAudio, "--file-format=m4af", "--data-format=aac"],
       { encoding: "utf8", timeout: 120 * 1000 },
     );
-    rmSync(textFile, { force: true });
     if (say.status !== 0 || !existsSync(tmpAudio)) {
-      rmSync(tmpAudio, { force: true });
-      return log(`say failed for ${job.key}: ${(say.stderr || say.error || "").toString().slice(0, 300)}`);
+      const reason = say.error?.code || (say.status === 0 ? "no output file" : `exit ${say.status ?? say.signal}`);
+      return reportFailure(job.out, "speech_generation_failed", `macOS say did not produce audio (${reason}). Check the voice in VOZ_VOICE.`);
     }
+    const audio = inspectAudio(tmpAudio);
+    if (!audio.ok) return reportFailure(job.out, audio.code, audio.detail);
     renameSync(tmpAudio, job.out);
+    rmSync(failureFile(job.out), { force: true });
     appendFileSync(
       indexFile(),
       `${JSON.stringify({
@@ -537,8 +550,55 @@ function render(jobFile) {
         seconds: Math.round((Date.now() - started) / 1000),
       })}\n`,
     );
+  } catch (error) {
+    reportFailure(job.out, "audio_write_failed", `Could not store the audio or its metadata (${error.code || "unexpected error"}).`);
   } finally {
-    rmSync(jobFile, { force: true });
+    for (const temporary of [textFile, tmpAudio, jobFile]) rmSync(temporary, { force: true });
+  }
+}
+
+function verifyAudio(path, seconds) {
+  const deadline = performance.now() + seconds * 1000;
+  for (;;) {
+    if (existsSync(path)) return inspectAudio(path);
+    const failure = readJson(failureFile(path), null);
+    if (failure?.ok === false) return failure;
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    sleep(Math.min(100, remaining));
+  }
+  if (existsSync(`${path}.job.json`)) {
+    return { ok: false, code: "render_timeout", detail: "The Stop hook queued a render that has not finished. Check voz.log." };
+  }
+  return { ok: false, code: "missing_audio", detail: "No audio or render job appeared. Check whether this turn ran the voz Stop hook and used its announced path." };
+}
+
+function runSmoke(seconds) {
+  let root;
+  const session = "voz-smoke";
+  try {
+    root = mkdtempSync(join(tmpdir(), "voz-smoke-"));
+    const env = { ...process.env, VOZ_HOME: root, VOZ_SPOOL: join(root, "spool"), T3CODE_THREAD_ID: session, CODEX_THREAD_ID: session };
+    delete env.VOZ_INNER;
+    function invoke(args, payload) {
+      const result = spawnSync(process.execPath, [SCRIPT, ...args, "--harness", "codex"], {
+        env, input: payload ? JSON.stringify(payload) : "", encoding: "utf8", timeout: 10_000,
+      });
+      if (result.status !== 0) throw new Error(`The ${args.join(" ")} command failed.`);
+      return result.stdout;
+    }
+    const payload = { session_id: session };
+    invoke(["on"]);
+    const prompt = JSON.parse(invoke(["hook", "prompt"], payload));
+    const instructions = prompt.hookSpecificOutput?.additionalContext || "";
+    const path = instructions.match(/^!\[Audio\]\((.+)\)\s*$/m)?.[1];
+    if (!path) return { ok: false, code: "missing_prompt_hook", detail: "The prompt hook did not announce an audio path." };
+    invoke(["hook", "stop"], { ...payload, last_assistant_message: `Prueba de voz. Audio test.\n![Audio](${path})` });
+    return verifyAudio(path, seconds);
+  } catch (error) {
+    return { ok: false, code: "smoke_failed", detail: error.message };
+  } finally {
+    if (root) rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -577,8 +637,12 @@ export function clean({ days, key, all } = {}) {
       const dir = conversationDir(name);
       for (const file of readdirSync(dir)) {
         const leftover = /\.(job\.json|part\.m4a|m4a\.txt)$|^summary-\d+\.txt$|^\.lock$/.test(file);
+        const failure = file.endsWith(".m4a.failure.json");
         try {
-          if (leftover && statSync(join(dir, file)).mtimeMs < Date.now() - ABANDONED_MS) rmSync(join(dir, file), { recursive: true, force: true });
+          const path = join(dir, file);
+          const abandoned = leftover && statSync(path).mtimeMs < Date.now() - ABANDONED_MS;
+          const expired = failure && (all || (key ? key === name : statSync(path).mtimeMs < cutoff));
+          if (abandoned || expired) rmSync(path, { recursive: true, force: true });
         } catch (error) {
           if (error?.code !== "ENOENT") throw error; // ENOENT: a finishing worker removed it first
         }
@@ -640,6 +704,21 @@ function cli(argv) {
 
   if (command === "hook") return runHook(args._[1], args.harness);
   if (command === "render") return render(args.job);
+
+  if (command === "verify" || command === "smoke") {
+    const seconds = args["wait-seconds"] === undefined ? (command === "smoke" ? 20 : 0) : Number(args["wait-seconds"]);
+    let result;
+    if (args["wait-seconds"] === true || !Number.isFinite(seconds) || seconds < 0) {
+      result = { ok: false, code: "invalid_wait", detail: "Pass a nonnegative number of seconds in --wait-seconds." };
+    } else if (command === "verify" && typeof args.file !== "string") {
+      result = { ok: false, code: "missing_file_argument", detail: "Pass the announced audio path with --file." };
+    } else {
+      result = command === "smoke" ? runSmoke(seconds) : verifyAudio(resolve(args.file), seconds);
+    }
+    console.log(JSON.stringify(result));
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
 
   if (command === "on" || command === "off" || command === "status") {
     const { key, owner } = cliSession(args);
@@ -725,6 +804,8 @@ function cli(argv) {
     [
       "Usage: voz.mjs <command> [--harness claude|codex|antigravity]",
       "  on | off | status     Turn voice mode on or off for this conversation, or show it.",
+      "  verify --file PATH    Check an announced audio file; optionally wait with --wait-seconds N.",
+      "  smoke                 Run synthetic Codex hooks and validate their audio without a model.",
       "  list                  Show every conversation that has audio.",
       "  clean                 Delete audio older than the retention period (default 14 days).",
       "  clean --days N        Delete audio older than N days.",
@@ -735,4 +816,7 @@ function cli(argv) {
   );
 }
 
-if (process.argv[1] === SCRIPT) cli(process.argv.slice(2));
+const invokedScript = process.argv[1];
+if (invokedScript && (invokedScript === SCRIPT || (existsSync(invokedScript) && realpathSync(invokedScript) === SCRIPT))) {
+  cli(process.argv.slice(2));
+}

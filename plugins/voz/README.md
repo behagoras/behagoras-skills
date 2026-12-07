@@ -58,6 +58,19 @@ Plain text drops code, tables, and links, and stops at about 1,500 characters. C
 
 Codex and Antigravity have no way to turn off their tools in a summarizer run, so a model could act on instructions quoted in a reply. Their audio skips the model.
 
+### Verify audio without a model
+
+Before making an M4A available or adding it to the index, Voz checks the container with macOS `afinfo` and decodes the audio with `afconvert`. A damaged, empty, or nearly silent recording fails validation. The check confirms decodable, audible audio and does not evaluate what was said.
+
+```bash
+node plugins/voz/scripts/voz.mjs smoke
+node plugins/voz/scripts/voz.mjs verify --file /absolute/path/to/the/reply.m4a --wait-seconds 20
+```
+
+`smoke` uses synthetic Codex hook events, a temporary conversation, and macOS `say`. It makes no model calls. To test a real T3 Code turn, copy its announced audio path and run `verify` on the machine hosting the thread after the turn ends. This checks whether the render was delivered at that path. Open the player in T3 Code to check client playback.
+
+Both commands return JSON and exit with status 1 on failure. `missing_audio` means no file or render job appeared. Check the announced path and whether the `Stop` hook ran. `render_timeout` means the job appeared but did not finish before the deadline. Worker failures leave a `.failure.json` beside the announced path and a line in `voz.log`. A real Claude Code turn can still use its configured Haiku summarizer. The validation itself makes no model calls.
+
 ### One conversation, several agents
 
 Inside T3 Code, the plugin keys voice mode on `T3CODE_THREAD_ID`. A T3 thread keeps that id when you switch provider, so voice mode stays on after a handoff from Claude Code to Codex or Antigravity. Outside T3 Code, the key is the agent's own session id.
@@ -81,6 +94,7 @@ Codex runs commands in a sandbox that can only write to the project and temp fol
     claude-<session id>/      an agent session outside T3 Code
       state.json              on or off, owning session, pending audio path
       20261124-155546-0a494b.m4a
+      20261124-155546-0a494b.m4a.failure.json   diagnostic if that render failed
 ```
 
 When a turn ends, the hook deletes audio older than 14 days, at most once every 6 hours. It also deletes conversation folders that hold no audio and have voice mode off, or that have been idle for 14 days.

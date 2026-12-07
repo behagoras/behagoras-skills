@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,31 @@ const script = join(dirname(fileURLToPath(import.meta.url)), "voz.mjs");
 const FAKES = {
   say: '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -f) in="$2"; shift 2;; -o) out="$2"; shift 2;; *) shift;; esac; done\ncp "$in" "$out"\n',
   claude: '#!/bin/sh\n[ -n "$FAKE_FAIL" ] && exit 1\ncat >/dev/null\necho "resumen de claude"\n',
+  afinfo: '#!/bin/sh\n[ "$FAKE_AUDIO_ERROR" != invalid_m4a ] || exit 1\nprintf "File type ID:   m4af\\n"\n',
+  afconvert: '#!/bin/sh\nfor output do :; done\ncase "$FAKE_AUDIO_ERROR" in audio_decode_failed) exit 1;; silent_audio) input=silent;; *) input=audible;; esac\ncp "$HOME/$input.wav" "$output"\n',
 };
+
+function wave(amplitude) {
+  const sampleRate = 16_000;
+  const samples = sampleRate / 4;
+  const data = Buffer.alloc(44 + 2 * samples);
+  data.write("RIFF", 0);
+  data.writeUInt32LE(data.length - 8, 4);
+  data.write("WAVEfmt ", 8);
+  data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20); // PCM
+  data.writeUInt16LE(1, 22); // Mono
+  data.writeUInt32LE(sampleRate, 24);
+  data.writeUInt32LE(sampleRate * 2, 28);
+  data.writeUInt16LE(2, 32);
+  data.writeUInt16LE(16, 34);
+  data.write("data", 36);
+  data.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i += 1) {
+    data.writeInt16LE(Math.round(amplitude * Math.sin((2 * Math.PI * 440 * i) / sampleRate)), 44 + i * 2);
+  }
+  return data;
+}
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "voz-test-"));
@@ -23,10 +47,14 @@ function setup() {
     writeFileSync(join(bin, name), body);
     chmodSync(join(bin, name), 0o755);
   }
+  writeFileSync(join(root, "audible.wav"), wave(1000));
+  writeFileSync(join(root, "silent.wav"), wave(0));
   const env = {
     PATH: `${bin}:${process.env.PATH}`,
     HOME: root,
     VOZ_HOME: join(root, "voz"),
+    VOZ_AFINFO: join(bin, "afinfo"),
+    VOZ_AFCONVERT: join(bin, "afconvert"),
     T3CODE_THREAD_ID: "thread-1",
   };
   return { root, env };
@@ -144,8 +172,80 @@ test("a reply without its audio line renders nothing", () => {
   const { env } = setup();
   const path = pathFrom(run(["on", "--harness", "claude"], { env: { ...env, CLAUDE_CODE_SESSION_ID: "a" } }));
   hook("stop", "claude", { session_id: "a", last_assistant_message: "Olvidé la línea." }, env);
-  assert.equal(waitFor(path, 1500), false);
+  const result = spawnSync(process.execPath, [script, "verify", "--file", path], { env, encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).code, "missing_audio_link");
+  assert.equal(existsSync(path), false);
   assert.equal(state(env).pending, null);
+});
+
+test("invalid generated audio exits verification with a reason and is never published or indexed", () => {
+  for (const code of ["invalid_m4a", "audio_decode_failed", "silent_audio"]) {
+    const { env } = setup();
+    const settings = { ...env, FAKE_AUDIO_ERROR: code, CODEX_THREAD_ID: "c" };
+    const path = pathFrom(run(["on", "--harness", "codex"], { env: settings }));
+    hook("stop", "codex", { session_id: "c", last_assistant_message: `Hola.\n![Audio](${path})` }, settings);
+    const result = spawnSync(process.execPath, [script, "verify", "--file", path, "--wait-seconds", "5"], {
+      env: settings, encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stdout).code, code);
+    assert.equal(existsSync(path), false);
+    assert.equal(existsSync(join(env.VOZ_HOME, "index.jsonl")), false);
+  }
+});
+
+test("verify returns a failure when invoked through a symlink", () => {
+  const directory = mkdtempSync(join(tmpdir(), "voz-cli-link-"));
+  try {
+    const link = join(directory, "voz.mjs");
+    symlinkSync(script, link);
+    const result = spawnSync(process.execPath, [link, "verify", "--file", join(directory, "missing.m4a")], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stdout).code, "missing_audio");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("verify distinguishes a missing Stop hook from a queued render and accepts validated output", () => {
+  const { env } = setup();
+  const path = pathFrom(run(["on", "--harness", "codex"], { env: { ...env, CODEX_THREAD_ID: "c" } }));
+  const verify = () => spawnSync(process.execPath, [script, "verify", "--file", path], { env, encoding: "utf8" });
+  const missing = verify();
+  assert.equal(missing.status, 1);
+  assert.equal(JSON.parse(missing.stdout).code, "missing_audio");
+  writeFileSync(`${path}.job.json`, "{}");
+  const timedOut = verify();
+  assert.equal(timedOut.status, 1);
+  assert.equal(JSON.parse(timedOut.stdout).code, "render_timeout");
+  hook("stop", "codex", { session_id: "c", last_assistant_message: `Hola.\n![Audio](${path})` }, env);
+  assert.ok(waitFor(path));
+  const valid = verify();
+  assert.equal(valid.status, 0);
+  assert.deepEqual(JSON.parse(valid.stdout), { ok: true, durationSeconds: 0.25, peak: 1000 });
+});
+
+test("the native macOS inspector verifies real M4A and rejects silence or corrupt media", { skip: process.platform !== "darwin" }, () => {
+  const { root, env } = setup();
+  const options = { env: { ...env, VOZ_AFINFO: "/usr/bin/afinfo", VOZ_AFCONVERT: "/usr/bin/afconvert" }, encoding: "utf8" };
+  for (const name of ["audible", "silent"]) {
+    const path = join(root, `${name}.m4a`);
+    const encode = spawnSync("/usr/bin/afconvert", ["-f", "m4af", "-d", "aac", join(root, `${name}.wav`), path]);
+    assert.equal(encode.status, 0, encode.stderr?.toString());
+    const result = spawnSync(process.execPath, [script, "verify", "--file", path], options);
+    assert.equal(result.status, name === "audible" ? 0 : 1, result.stdout);
+    const report = JSON.parse(result.stdout);
+    if (name === "audible") assert.ok(report.durationSeconds > 0);
+    else assert.equal(report.code, "silent_audio");
+  }
+  const corrupt = join(root, "corrupt.m4a");
+  writeFileSync(corrupt, "not audio");
+  const result = spawnSync(process.execPath, [script, "verify", "--file", corrupt], options);
+  assert.equal(result.status, 1);
+  assert.equal(JSON.parse(result.stdout).code, "invalid_m4a");
 });
 
 test("a failed summarizer falls back to the reply's plain text", () => {

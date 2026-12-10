@@ -1,7 +1,7 @@
 {
   "name": "voz",
   "displayName": "Voz",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Opt-in voice mode: each reply ends with an audio version read by macOS say, summarized by Haiku in Claude Code.",
   "author": {
     "name": "behagoras",

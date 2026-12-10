@@ -1,0 +1,30 @@
+name: Voz checks
+
+on:
+  pull_request:
+    paths:
+      - 'plugins/voz/**'
+      - '.github/workflows/voz.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/voz/**'
+      - '.github/workflows/voz.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test plugins/voz/scripts/voz.test.mjs
+      - name: Render and verify speech with macOS audio tools
+        env:
+          VOZ_VOICE: Samantha
+        run: node plugins/voz/scripts/voz.mjs smoke

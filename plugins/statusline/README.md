@@ -22,6 +22,15 @@ On session start, a `SessionStart` hook (`hooks/ensure-statusline.mjs`) writes t
 
 If `~/.claude/settings.json` already has a `statusLine` from another plugin or a manual entry, the hook leaves it alone — delete or replace that entry yourself to switch to this plugin's status line.
 
+To install or replace the user-level status line explicitly, run:
+
+```text
+/statusline:enable
+```
+
+The command copies the renderer to `~/.claude/statusline-behagoras.mjs`, backs up `~/.claude/settings.json`, and writes the user-level `statusLine` entry. Use it when you want to install this plugin's status line over an existing entry; the automatic hook leaves entries from other sources untouched.
+
+
 ## Display
 
 Wide terminals render one line:

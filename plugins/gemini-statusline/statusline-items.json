@@ -1,0 +1,37 @@
+{
+  "supportedIds": [
+    "model",
+    "context",
+    "tokens",
+    "memory",
+    "cwd",
+    "sandbox",
+    "status"
+  ],
+  "recommendedPreset": [
+    "model",
+    "context",
+    "tokens",
+    "memory",
+    "cwd",
+    "sandbox"
+  ],
+  "recommendedUiConfig": {
+    "hideFooter": false,
+    "footer": {
+      "items": [
+        "model",
+        "context",
+        "tokens",
+        "memory",
+        "cwd",
+        "sandbox"
+      ],
+      "showLabels": true,
+      "hideCWD": false,
+      "hideSandboxStatus": false,
+      "hideModelInfo": false,
+      "hideContextPercentage": false
+    }
+  }
+}

@@ -38,6 +38,14 @@ The Codex status-line plugin intentionally does not reuse Claude Code's command-
 
 [`voz`](./plugins/voz/README.md) also ships an Antigravity manifest and hooks. `agy plugin install` takes a local folder: clone this repository and run `agy plugin install plugins/voz`.
 
+## Gemini plugins
+
+This repository also exposes a Gemini plugin preset and extension at [`plugins/gemini-statusline`](./plugins/gemini-statusline/README.md).
+
+| Plugin | Use for |
+|---|---|
+| [`gemini-statusline`](./plugins/gemini-statusline/README.md) — Gemini CLI status-line preset with active model, context usage, token count, memory files, working directory, and sandbox status | Run applicator script or ask Gemini to use `gemini-statusline` |
+
 ## Skills
 
 | Skill | One-liner install |

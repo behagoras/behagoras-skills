@@ -1,0 +1,5 @@
+{
+  "name": "gemini-statusline",
+  "version": "0.1.0",
+  "description": "Gemini CLI status-line preset for operational session telemetry: active model, context usage, memory files, cwd, and sandbox status."
+}

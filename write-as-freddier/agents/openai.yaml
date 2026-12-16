@@ -1,0 +1,4 @@
+interface:
+  display_name: "Write as Freddier"
+  short_description: "Write reader-first blog posts with Freddy Vega-inspired energy"
+  default_prompt: "Use $write-as-freddier to turn this source into a blog post."

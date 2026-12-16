@@ -1,0 +1,17 @@
+{
+  "skill_name": "local-audio-transcription",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Transcribe esta grabación en español con timestamps y separa a las dos personas. Compara Apple Speech con whisper.cpp y guarda la transcripción combinada y los SRT.",
+      "expected_output": "A reviewed Markdown transcript, combined speaker-labelled SRT, Apple SRT, Whisper VAD SRT, and a category-by-category comparison with diarization limitations.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Tengo un audio mono de una entrevista con Spanglish. Usa los modelos locales de Apple y Whisper, llama a los participantes Speaker 1 y Speaker 2, conserva los tiempos y dime cuál motor funcionó mejor.",
+      "expected_output": "Both engines are attempted, silence hallucinations are filtered, generic speaker labels are retained, and the comparison distinguishes timing from text quality.",
+      "files": []
+    }
+  ]
+}

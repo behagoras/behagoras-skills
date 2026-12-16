@@ -33,7 +33,15 @@
     "LICENSE",
     "README.md",
     "orchestrate-personal",
-    "orchestrate-work"
+    "orchestrate-work",
+    "writing-for-agents-unslop",
+    "write-as-freddier",
+    "commit",
+    "format-docs",
+    "write-docs",
+    "pr",
+    "pw-pr-upload",
+    "local-audio-transcription"
   ],
   "engines": {
     "node": ">=18"

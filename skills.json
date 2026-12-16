@@ -170,6 +170,99 @@
         ]
       },
       "prompts": []
+    },
+    {
+      "name": "writing-for-agents-unslop",
+      "description": "Write or edit instructions for agents and remove filler.",
+      "path": "writing-for-agents-unslop",
+      "commands": [],
+      "requires": {
+        "binaries": []
+      },
+      "prompts": []
+    },
+    {
+      "name": "write-as-freddier",
+      "description": "Draft long-form articles in a Freddy Vega-inspired editorial voice.",
+      "path": "write-as-freddier",
+      "commands": [],
+      "requires": {
+        "binaries": []
+      },
+      "prompts": []
+    },
+    {
+      "name": "commit",
+      "description": "Create granular Conventional Commits.",
+      "path": "commit",
+      "commands": [],
+      "requires": {
+        "binaries": [
+          "git"
+        ]
+      },
+      "prompts": []
+    },
+    {
+      "name": "format-docs",
+      "description": "Repair Markdown formatting in existing documents.",
+      "path": "format-docs",
+      "commands": [],
+      "requires": {
+        "binaries": []
+      },
+      "prompts": []
+    },
+    {
+      "name": "write-docs",
+      "description": "Write technical documentation.",
+      "path": "write-docs",
+      "commands": [],
+      "requires": {
+        "binaries": []
+      },
+      "prompts": []
+    },
+    {
+      "name": "pr",
+      "description": "Open a GitHub pull request with a concise English description.",
+      "path": "pr",
+      "commands": [],
+      "requires": {
+        "binaries": [
+          "git",
+          "gh"
+        ]
+      },
+      "prompts": []
+    },
+    {
+      "name": "pw-pr-upload",
+      "description": "Upload screenshots to GitHub or Forgejo pull requests.",
+      "path": "pw-pr-upload",
+      "commands": [],
+      "requires": {
+        "binaries": [
+          "node"
+        ]
+      },
+      "prompts": []
+    },
+    {
+      "name": "local-audio-transcription",
+      "description": "Transcribe local audio on macOS and produce timestamped outputs.",
+      "path": "local-audio-transcription",
+      "commands": [],
+      "requires": {
+        "binaries": [
+          "python3",
+          "swift",
+          "afconvert",
+          "whisper-cli",
+          "uv"
+        ]
+      },
+      "prompts": []
     }
   ]
 }

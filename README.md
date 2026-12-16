@@ -58,6 +58,16 @@ This repository also exposes a Gemini plugin preset and extension at [`plugins/g
 | [`video-transcript`](./video-transcript/README.md) — extract transcripts from any video URL (YouTube, Reels, TikTok, Vimeo, …) | `npx behagoras-skills install video-transcript` |
 | [`orchestrate-personal`](./orchestrate-personal/README.md) — route tasks between Claude and Codex on the personal machine (quality-price fit, quota balancing) | `npx behagoras-skills install orchestrate-personal` |
 | [`orchestrate-work`](./orchestrate-work/README.md) — Gemini-default routing on the work machine; logs Claude tokens saved | `npx behagoras-skills install orchestrate-work` |
+| [`writing-for-agents-unslop`](./writing-for-agents-unslop/SKILL.md) | `npx behagoras-skills install writing-for-agents-unslop` |
+| [`write-as-freddier`](./write-as-freddier/SKILL.md) | `npx behagoras-skills install write-as-freddier` |
+| [`commit`](./commit/SKILL.md) | `npx behagoras-skills install commit` |
+| [`format-docs`](./format-docs/SKILL.md) | `npx behagoras-skills install format-docs` |
+| [`write-docs`](./write-docs/SKILL.md) | `npx behagoras-skills install write-docs` |
+| [`pr`](./pr/SKILL.md) | `npx behagoras-skills install pr` |
+| [`pw-pr-upload`](./pw-pr-upload/SKILL.md) | `npx behagoras-skills install pw-pr-upload` |
+| [`local-audio-transcription`](./local-audio-transcription/SKILL.md) | `npx behagoras-skills install local-audio-transcription` |
+
+Install `writing-for-agents` and `unslop` separately before using `writing-for-agents-unslop`. The `pr` skill uses additional writing and screenshot skills when its workflow calls for them.
 
 ### The `b7s` trio
 

@@ -9,15 +9,23 @@ import { fileURLToPath } from "node:url";
 const script = join(dirname(fileURLToPath(import.meta.url)), "voz.mjs");
 
 // Fake `say` copies its text into the audio file, so a test can read what was spoken.
-// Fake `agy` answers only for Neon low, run where a workspace hook denies every tool:
-// it runs that hook's command the way agy would and checks the decision.
+// Fake `agy` answers only for Neon low as the workspace's no-tools agent, with a
+// workspace hook that denies every tool (it runs the hook's command to check), and
+// only to a stream-json prompt on stdin.
 const FAKE_AGY = `#!/usr/bin/env node
 const { execSync } = require("node:child_process");
-const hooks = JSON.parse(require("node:fs").readFileSync(".agents/hooks.json", "utf8"));
+const fs = require("node:fs");
+const args = process.argv.slice(2).join(" ");
+const agent = fs.readFileSync(".agents/agents/voz-summarizer.md", "utf8");
+const noTools = /^tools: \\[\\]$/m.test(agent) && /^excludeDefaultComponents: true$/m.test(agent);
+const hooks = JSON.parse(fs.readFileSync(".agents/hooks.json", "utf8"));
 const gate = Object.values(hooks).flatMap((h) => h.PreToolUse || []).find((g) => g.matcher === "*");
 const denies = gate?.hooks.every((h) => JSON.parse(execSync(h.command, { encoding: "utf8" })).decision === "deny");
-if (process.env.FAKE_FAIL || !process.argv.includes("gemini-4-neon-low") || !denies) process.exit(1);
-console.log("resumen de neon");
+const prompt = JSON.parse(fs.readFileSync(0, "utf8")).message.content;
+const wanted = args.includes("--agent voz-summarizer") && args.includes("--model gemini-4-neon-low") && args.includes("--input-format stream-json");
+if (process.env.FAKE_FAIL || !wanted || !noTools || !denies || !prompt.includes("<reply>")) process.exit(1);
+console.log(JSON.stringify({ event: "init", init: { agent: "voz-summarizer" } }));
+console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "resumen de neon" } }));
 `;
 const FAKES = {
   say: '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -f) in="$2"; shift 2;; -o) out="$2"; shift 2;; *) shift;; esac; done\ncp "$in" "$out"\n',

@@ -54,14 +54,15 @@ The plugin has a skill, two hooks, and one Node script, `scripts/voz.mjs`.
 | Codex | `UserPromptSubmit` | `Stop`, which receives the reply | Gemini 4 Neon (low) summary through `agy`, every tool call denied |
 | Antigravity | `PreInvocation`, first invocation of the turn | `Stop`; the worker reads the reply from the transcript | Gemini 4 Neon (low) summary through `agy`, every tool call denied |
 
-When the summarizer fails or takes more than 90 seconds, the audio reads the start of the reply's plain text: no code, tables, or links, and at most about 400 characters.
+When the summarizer fails or takes more than 90 seconds, the audio reads the start of the reply's plain text, without code, tables, or links. Either way, the audio reads at most 50 words.
 
 ### Summarizers without tools
 
 A reply can quote instructions, so a summarizer with tools could act on them. Each summarizer runs without tools:
 
 - Haiku runs with `--tools ""`.
-- `agy` cannot turn tools off in a print run. The worker runs it in `~/.local/share/voz/summarizer/`, whose `.agents/hooks.json` holds a `PreToolUse` hook that denies every tool call before it executes.
+- `agy` cannot turn tools off in a print run. The worker runs it in `~/.local/share/voz/summarizer/` as that workspace's `voz-summarizer` agent, defined in `.agents/agents/` with `tools: []` and `excludeDefaultComponents: true`. If `agy` cannot load the agent, it exits with an error and the audio falls back to plain text. The workspace's `.agents/hooks.json` also holds a `PreToolUse` hook that denies any tool call, as a second guard.
+- The prompt goes to `agy` on stdin, in its `stream-json` mode, so the reply never appears in a process's arguments.
 
 ### One conversation, several agents
 
@@ -81,7 +82,7 @@ Codex runs commands in a sandbox that can only write to the project and temp fol
 ~/.local/share/voz/
   index.jsonl                 one line per audio file: date, conversation, agent, session, folder, file
   voz.log                     errors, and every hook call when VOZ_DEBUG is set
-  summarizer/                 where agy writes summaries; its .agents/hooks.json denies every tool
+  summarizer/                 workspace for agy summaries: a no-tools agent and a hook that denies tools
   conversations/
     t3-<thread id>/           a T3 Code thread
     claude-<session id>/      an agent session outside T3 Code

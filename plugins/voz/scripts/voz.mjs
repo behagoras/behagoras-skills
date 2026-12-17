@@ -33,6 +33,7 @@ const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "fish", "env", "timeout",
 const PRUNE_EVERY_MS = 6 * 60 * 60 * 1000;
 const SUMMARIZER_TIMEOUT_MS = 90 * 1000;
 const SPOKEN_WORDS = 50;
+const SPOKEN_CHARS = 350;
 const AUDIO_LINE = /^!\[[^\]]*\]\([^)]*\.m4a\)\s*$/gm;
 
 const voiceHome = () => process.env.VOZ_HOME || join(homedir(), ".local", "share", "voz");
@@ -72,12 +73,14 @@ function readJson(file, fallback) {
   }
 }
 
-function writeJson(file, value) {
+function writeAtomic(file, text) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  writeFileSync(tmp, text);
   renameSync(tmp, file);
 }
+
+const writeJson = (file, value) => writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
 
 const loadState = (key) => readJson(stateFile(key), null);
 const saveState = (key, state) => writeJson(stateFile(key), { ...state, updatedAt: Date.now() });
@@ -428,12 +431,13 @@ export function plainText(markdown) {
   return end > 500 ? cut.slice(0, end + 1) : cut;
 }
 
-// Whatever the source, the audio reads at most SPOKEN_WORDS words, ending on a sentence when one fits.
+// Whatever the source, the audio reads at most SPOKEN_WORDS words and SPOKEN_CHARS
+// characters (the second covers scripts without spaces), ending on a sentence when one fits.
 export function spokenText(text) {
-  const words = text.trim().split(/\s+/);
-  if (words.length <= SPOKEN_WORDS) return text.trim();
-  const cut = words.slice(0, SPOKEN_WORDS).join(" ");
-  const end = Math.max(...[". ", "? ", "! "].map((mark) => cut.lastIndexOf(mark)));
+  const full = text.trim().split(/\s+/).join(" ");
+  const cut = full.split(" ").slice(0, SPOKEN_WORDS).join(" ").slice(0, SPOKEN_CHARS);
+  if (cut === full) return full;
+  const end = Math.max(...[".", "?", "!", "。", "？", "！"].map((mark) => cut.lastIndexOf(mark)));
   return end > cut.length / 3 ? cut.slice(0, end + 1) : `${cut}…`;
 }
 
@@ -480,8 +484,7 @@ const DENY_ALL_TOOLS = {
 
 function noToolsWorkspace() {
   const dir = join(voiceHome(), "summarizer");
-  mkdirSync(join(dir, ".agents", "agents"), { recursive: true });
-  writeFileSync(join(dir, ".agents", "agents", "voz-summarizer.md"), SUMMARIZER_AGENT);
+  writeAtomic(join(dir, ".agents", "agents", "voz-summarizer.md"), SUMMARIZER_AGENT);
   writeJson(join(dir, ".agents", "hooks.json"), DENY_ALL_TOOLS);
   return dir;
 }
@@ -491,7 +494,7 @@ function agyResult(stdout) {
   for (const line of stdout.split("\n")) {
     try {
       const event = JSON.parse(line);
-      if (event.event === "result") return event.result?.status === "SUCCESS" ? event.result.response : "";
+      if (event.event === "result") return event.result?.status === "SUCCESS" && typeof event.result.response === "string" ? event.result.response : "";
     } catch {
       // skip non-JSON lines
     }
